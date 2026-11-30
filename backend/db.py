@@ -14,7 +14,9 @@ DEMO_DB = os.getenv("DEMO_DB", "skillswap.db")
 if MODE not in {"demo", "live"}:
     raise RuntimeError("SKILLSWAP_MODE must be demo or live")
 if MODE == "live" and not (URL.startswith("https://") and KEY and DSN):
-    raise RuntimeError("Live mode requires HTTPS Supabase URL, publishable key and database URL")
+    raise RuntimeError(
+        "Live mode requires HTTPS Supabase URL, publishable key and database URL"
+    )
 
 
 class Database:
@@ -37,7 +39,9 @@ class Database:
         # A stable lock order serializes reservations against a shared wallet.
         if MODE == "live":
             for profile_id in sorted(set(profile_ids)):
-                self.run("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", profile_id)
+                self.run(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", profile_id
+                )
 
 
 @contextmanager
@@ -51,9 +55,13 @@ def transaction(write=False, actor=None):
     try:
         if MODE == "live":
             if not write:
-                connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                connection.execute(
+                    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
+                )
             connection.execute("SET LOCAL search_path TO skillswap, pg_catalog")
-            connection.execute("SELECT set_config('skillswap.actor', %s, true)", (actor or "",))
+            connection.execute(
+                "SELECT set_config('skillswap.actor', %s, true)", (actor or "",)
+            )
         else:
             connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield Database(connection)
@@ -69,7 +77,10 @@ def initialize_demo():
     if MODE != "demo":
         return
     with transaction(True) as db:
-        schema = (Path(__file__).parent / "migrations/schema.sql").read_text()
+        migrations = Path(__file__).parent / "migrations"
+        schema = (migrations / "schema.sql").read_text() + (
+            migrations / "community.sql"
+        ).read_text()
         for statement in schema.split(";"):
             if statement.strip():
                 db.run(statement)
@@ -78,4 +89,9 @@ def initialize_demo():
         db.run("""CREATE TABLE IF NOT EXISTS tokens (
             digest text PRIMARY KEY, owner text NOT NULL REFERENCES accounts(id), expires integer NOT NULL)""")
         from seed import seed
+
         seed(db)
+        db.run("""INSERT INTO conversations (exchange_id,created_at)
+            SELECT id,'2026-11-30T00:00:00+00:00' FROM exchanges
+            WHERE status IN ('accepted','completed') OR EXISTS (SELECT 1 FROM messages WHERE exchange_id=exchanges.id)
+            ON CONFLICT DO NOTHING""")

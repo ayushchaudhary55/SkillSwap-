@@ -1,604 +1,838 @@
-import { useEffect, useRef, useState } from 'react'
-import { createRoot } from 'react-dom/client'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ArrowDownUp,
-  BookOpen,
-  Camera,
-  Clock3,
-  Code2,
+  Bell,
+  CalendarDays,
+  ChevronRight,
   Compass,
-  Guitar,
-  Languages,
-  LayoutGrid,
-  Palette,
-  Search,
-  Sparkles,
-  Utensils,
-  type LucideIcon,
+  Handshake,
+  House,
+  LogOut,
+  Menu,
+  MessageCircle,
+  Settings,
+  UserRound,
+  Wallet,
+  X,
 } from 'lucide-react'
+import { createRoot } from 'react-dom/client'
 import {
   api,
   ApiError,
-  categories,
   errorMessage,
-  type Card,
+  isDemo,
+  type Dashboard,
+  type Exchange,
   type Profile,
-  type Skill,
 } from './api'
-import { AuthForm, Modal, ProfileForm, RequestForm } from './forms'
-import { DashboardPage } from './dashboard'
+import {
+  AuthPage,
+  Logo,
+  beginProvider,
+  sessionKey,
+  type Providers,
+  type Session,
+} from './auth-v2'
+import { Avatar, Onboarding, People, completion } from './people'
+import { ExchangePanel } from './dashboard'
+import { Messages, type Conversation } from './messages'
 import './style.css'
 
-const glyphs: Record<string, LucideIcon> = {
-  Technology: Code2,
-  Design: Palette,
-  Languages,
-  Creative: Camera,
-  Lifestyle: Utensils,
-}
-const tones: Record<string, string> = {
-  Technology: 'blue',
-  Design: 'purple',
-  Languages: 'peach',
-  Creative: 'mint',
-  Lifestyle: 'peach',
-}
 type Account = { id: string; profile: Profile | null }
-type PublicReview = { author: string; rating: number; body: string }
-type Dialog = 'auth' | 'profile' | 'request' | 'reviews'
+type Notice = {
+  id: string
+  exchange_id: string
+  kind: string
+  created_at: string
+  read_at: string | null
+  member: string
+  skill: string
+}
+const navigation = [
+  ['home', 'Home', House],
+  ['people', 'Discover people', Compass],
+  ['requests', 'Swap requests', Handshake],
+  ['messages', 'Messages', MessageCircle],
+  ['sessions', 'Learning sessions', CalendarDays],
+  ['notifications', 'Notifications', Bell],
+  ['profile', 'My profile', UserRound],
+  ['settings', 'Settings', Settings],
+] as const
+type Page = (typeof navigation)[number][0]
+
+const date = (value: string) =>
+  new Date(value).toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+
+function storedSession(): Session | undefined {
+  try {
+    return (
+      JSON.parse(
+        localStorage.getItem(sessionKey) ||
+          sessionStorage.getItem(sessionKey) ||
+          'null',
+      ) || undefined
+    )
+  } catch {
+    return undefined
+  }
+}
+const savedOAuth = window.location.search
+if (
+  new URLSearchParams(savedOAuth).has('code') ||
+  new URLSearchParams(savedOAuth).has('error')
+) {
+  history.replaceState(null, '', window.location.pathname)
+}
 
 function App() {
-  const [mode, setMode] = useState<string>()
-  const [token, setToken] = useState(
-    () => sessionStorage.getItem('skillswap-token') || '',
-  )
+  const [providers, setProviders] = useState<Providers>()
+  const [session, setSession] = useState<Session | undefined>(storedSession)
   const [account, setAccount] = useState<Account>()
-  const [accountError, setAccountError] = useState('')
-  const [page, setPage] = useState<'explore' | 'dashboard'>('explore')
-  const [dialog, setDialog] = useState<Dialog>()
-  const queuedRequest = useRef(false)
-  const [selection, setSelection] = useState<{ card: Card; skill: Skill }>()
+  const [page, setPage] = useState<Page>('home')
+  const [thread, setThread] = useState<string>()
+  const [dash, setDash] = useState<Dashboard>()
+  const [threads, setThreads] = useState<Conversation[]>([])
+  const [notices, setNotices] = useState<Notice[]>([])
+  const [issue, setIssue] = useState('')
+  const [callbackError, setCallbackError] = useState('')
+  const [menu, setMenu] = useState(false)
   const [revision, setRevision] = useState(0)
-  const [notice, setNotice] = useState('')
+  const [profileSaved, setProfileSaved] = useState(false)
+  const refreshPending = useRef<Promise<Session> | undefined>(undefined)
+  const signInVersion = useRef(0)
+  const token = session?.access_token || ''
 
-  function changeToken(value: string) {
-    if (value) sessionStorage.setItem('skillswap-token', value)
-    else sessionStorage.removeItem('skillswap-token')
+  const persist = useCallback(
+    (next: Session, remember = localStorage.getItem(sessionKey) !== null) => {
+      localStorage.removeItem(sessionKey)
+      sessionStorage.removeItem(sessionKey)
+      ;(remember && !isDemo ? localStorage : sessionStorage).setItem(
+        sessionKey,
+        JSON.stringify(next),
+      )
+      setSession(next)
+    },
+    [],
+  )
+  const begin = useCallback(
+    (next: Session, remember = true) => {
+      ++signInVersion.current
+      setCallbackError('')
+      setIssue('')
+      setAccount(undefined)
+      setPage('home')
+      persist(next, remember)
+    },
+    [persist],
+  )
+  const end = useCallback(() => {
+    ++signInVersion.current
+    localStorage.removeItem(sessionKey)
+    sessionStorage.removeItem(sessionKey)
+    setSession(undefined)
     setAccount(undefined)
-    setToken(value)
-    setAccountError('')
-    if (!value) {
-      queuedRequest.current = false
-      setPage('explore')
-      setSelection(undefined)
-      setDialog(undefined)
-      setNotice('')
-    }
-  }
-
-  async function signOut() {
-    const previous = token
-    changeToken('')
-    try {
-      await api('/auth/logout', previous, 'POST')
-    } catch (failure) {
-      if (!(failure instanceof ApiError && failure.status === 401)) {
-        setNotice(
-          'Signed out here. The server could not confirm the session ended.',
-        )
-      }
-    }
-  }
-
-  useEffect(() => {
-    api<{ mode: string }>('/health')
-      .then((result) => setMode(result.mode))
-      .catch(() => setMode(undefined))
+    setDash(undefined)
+    setThreads([])
+    setNotices([])
+    setPage('home')
+    setThread(undefined)
+    setIssue('')
   }, [])
+
+  const refreshSession = useCallback(
+    async (current: Session) => {
+      if (!current.refresh_token) throw new ApiError('Session expired', 401)
+      const version = signInVersion.current
+      if (!refreshPending.current) {
+        let next: Promise<Session>
+        const exchange = async () => {
+          const latest = storedSession()
+          if (
+            latest?.refresh_token &&
+            latest.refresh_token !== current.refresh_token
+          )
+            return latest
+          const updated = await api<Session>('/auth/refresh', '', 'POST', {
+            refresh_token: current.refresh_token,
+          })
+          if (signInVersion.current === version) persist(updated)
+          return updated
+        }
+        const request = async (): Promise<Session> =>
+          navigator.locks
+            ? await navigator.locks.request('skillswap-auth-refresh', exchange)
+            : await exchange()
+        next = request()
+          .then((updated) => {
+            if (signInVersion.current === version) setSession(updated)
+            return updated
+          })
+          .finally(() => {
+            if (refreshPending.current === next)
+              refreshPending.current = undefined
+          })
+        refreshPending.current = next
+      }
+      return refreshPending.current
+    },
+    [persist],
+  )
+
   useEffect(() => {
-    if (!token) return
+    api<Providers>('/health')
+      .then(setProviders)
+      .catch((failure) => setCallbackError(errorMessage(failure)))
+    if (isDemo) return
+    const params = new URLSearchParams(savedOAuth)
+    const code = params.get('code')
+    if (params.has('error')) {
+      sessionStorage.removeItem('skillswap-oauth')
+      setCallbackError('Sign-in did not finish. Try again.')
+      return
+    }
+    if (!code) return
+    const record = sessionStorage.getItem('skillswap-oauth')
+    sessionStorage.removeItem('skillswap-oauth')
+    if (!record) {
+      setCallbackError('Sign-in expired. Start again from this browser.')
+      return
+    }
+    try {
+      const { verifier, remember, expected_user } = JSON.parse(record) as {
+        verifier: string
+        remember: boolean
+        expected_user?: string
+      }
+      api<Session>('/auth/callback', '', 'POST', {
+        code,
+        verifier,
+        expected_user,
+      })
+        .then((value) => begin(value, remember))
+        .catch((failure) => setCallbackError(errorMessage(failure)))
+    } catch {
+      setCallbackError('Sign-in expired. Try again.')
+    }
+  }, [begin])
+
+  useEffect(() => {
+    if (!session) return
     let active = true
-    api<Account>('/me', token)
-      .then((result) => {
-        if (!active) return
-        setAccount(result)
-        setAccountError('')
-        if (!result.profile) setDialog('profile')
-        else if (queuedRequest.current) {
-          queuedRequest.current = false
-          setDialog('request')
+    api<Account>('/me', session.access_token)
+      .then((value) => {
+        if (active) {
+          setAccount(value)
+          setIssue('')
         }
       })
-      .catch((error) => {
+      .catch(async (failure) => {
         if (!active) return
-        if (error instanceof ApiError && error.status === 401) {
-          changeToken('')
-          setDialog('auth')
-        }
-        setAccountError(errorMessage(error))
+        if (failure instanceof ApiError && failure.status === 401) {
+          try {
+            await refreshSession(session)
+          } catch (refreshError) {
+            if (active) {
+              end()
+              setCallbackError(errorMessage(refreshError))
+            }
+          }
+        } else setIssue(errorMessage(failure))
       })
     return () => {
       active = false
     }
-  }, [token, revision])
+  }, [session, revision, end, refreshSession])
 
-  function dashboard() {
-    if (!token) {
-      setDialog('auth')
+  useEffect(() => {
+    if (!session?.refresh_token) return
+    let expires = 0
+    try {
+      const part = session.access_token.split('.')[1]
+      expires =
+        JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000
+    } catch {
       return
     }
-    setPage('dashboard')
+    const timer = window.setTimeout(
+      () => void refreshSession(session).catch(() => {}),
+      Math.max(5000, expires - Date.now() - 90000),
+    )
+    return () => clearTimeout(timer)
+  }, [session, refreshSession])
+
+  const reload = useCallback(async () => {
+    if (!account?.profile || !token) return
+    const version = signInVersion.current
+    const results = await Promise.allSettled([
+      api<Dashboard>('/dashboard', token),
+      api<Conversation[]>('/conversations', token),
+      api<Notice[]>('/notifications', token),
+    ])
+    if (version !== signInVersion.current) return
+    if (results[0].status === 'fulfilled') setDash(results[0].value)
+    if (results[1].status === 'fulfilled') setThreads(results[1].value)
+    if (results[2].status === 'fulfilled') setNotices(results[2].value)
+    const rejected = results.find((result) => result.status === 'rejected')
+    if (rejected?.status === 'rejected') {
+      if (
+        rejected.reason instanceof ApiError &&
+        rejected.reason.status === 401 &&
+        session
+      ) {
+        try {
+          await refreshSession(session)
+        } catch {
+          end()
+          setCallbackError('Your session ended. Sign in again.')
+        }
+      } else setIssue(errorMessage(rejected.reason))
+    } else setIssue('')
+  }, [account?.profile, token, session, end, refreshSession])
+
+  useEffect(() => {
+    if (!account?.profile) return
+    void reload()
+    const timer = window.setInterval(() => void reload(), 3500)
+    return () => clearInterval(timer)
+  }, [account?.profile, reload])
+
+  const refreshWorkspace = useCallback(() => {
+    void reload()
+  }, [reload])
+
+  function go(next: Page) {
+    setPage(next)
+    setMenu(false)
     window.scrollTo(0, 0)
   }
-  function explore() {
-    setPage('explore')
-    window.scrollTo(0, 0)
+  function chat(id: string) {
+    setThread(id)
+    go('messages')
   }
-  function request(card: Card, skill: Skill) {
-    setSelection({ card, skill })
-    queuedRequest.current = !account?.profile
-    setDialog(!token ? 'auth' : account?.profile ? 'request' : 'profile')
+  async function logout() {
+    end()
+    try {
+      await api('/auth/logout', token, 'POST')
+    } catch (failure) {
+      if (!(failure instanceof ApiError && failure.status === 401))
+        setCallbackError(
+          'Signed out here. The server did not confirm revocation.',
+        )
+    }
   }
 
+  if (!session)
+    return (
+      <AuthPage
+        providers={providers}
+        complete={begin}
+        callbackError={callbackError}
+      />
+    )
+  if (!account)
+    return (
+      <main className="boot stack">
+        <Logo />
+        <p role={issue ? 'alert' : 'status'}>
+          {issue || 'Opening your workspace…'}
+        </p>
+        {issue && (
+          <button className="button" onClick={() => setRevision(revision + 1)}>
+            Retry
+          </button>
+        )}
+        <button className="text-button" onClick={() => void logout()}>
+          Sign out
+        </button>
+      </main>
+    )
+  if (!account.profile)
+    return (
+      <main className="onboard-shell">
+        <div className="onboard-top">
+          <Logo />
+          <button className="text-button" onClick={() => void logout()}>
+            Sign out
+          </button>
+        </div>
+        <Onboarding
+          token={token}
+          profile={null}
+          done={() => {
+            setRevision(revision + 1)
+            go('home')
+          }}
+        />
+      </main>
+    )
+  const profile = account.profile
+  const swaps = dash?.exchanges || []
+  const requestCount = swaps.filter(
+    (item) => item.recipient === account.id && item.status === 'pending',
+  ).length
+  const unread = threads.reduce((sum, item) => sum + item.unread, 0)
+  const unreadNotices = notices.filter((item) => !item.read_at).length
+  const incoming = threads.find(
+    (item) => item.calls.length && !(page === 'messages' && thread === item.id),
+  )
+  const countFor = (item: Page) =>
+    item === 'requests'
+      ? requestCount
+      : item === 'messages'
+        ? unread
+        : item === 'notifications'
+          ? unreadNotices
+          : 0
+  const panels = (items: Exchange[]) => (
+    <div className="request-list">
+      {items.map((item) => (
+        <ExchangePanel
+          key={item.id}
+          exchange={item}
+          owner={account.id}
+          token={token}
+          refresh={reload}
+          openChat={chat}
+        />
+      ))}
+    </div>
+  )
+
   return (
-    <>
-      <header className="topbar">
-        <div className="shell header-inner">
-          <button className="wordmark" onClick={explore}>
-            <span className="logo">
-              <ArrowDownUp size={20} />
-            </span>
-            Skill<span>Swap</span>
-          </button>
-          <nav aria-label="Main navigation">
-            <button
-              onClick={explore}
-              aria-current={page === 'explore' ? 'page' : undefined}
-            >
-              <Compass size={17} /> Explore
-            </button>
-            <button
-              onClick={dashboard}
-              aria-current={page === 'dashboard' ? 'page' : undefined}
-            >
-              <LayoutGrid size={16} /> Dashboard
-            </button>
-          </nav>
-          <div className="account-actions">
-            {token ? (
-              <>
-                <button
-                  className="button small"
-                  onClick={() => setDialog('profile')}
-                >
-                  Profile
-                </button>
-                <button className="text-button" onClick={() => void signOut()}>
-                  Sign out
-                </button>
-              </>
-            ) : (
-              <button
-                className="button primary small"
-                onClick={() => setDialog('auth')}
-              >
-                Sign in
-              </button>
-            )}
-          </div>
-        </div>
+    <div className="workspace">
+      <a href="#workspace-content" className="skip">
+        Skip to content
+      </a>
+      <header className="mobile-header">
+        <Logo />
+        <button
+          className="icon-button"
+          aria-label={menu ? 'Close menu' : 'Open menu'}
+          aria-expanded={menu}
+          onClick={() => setMenu(!menu)}
+        >
+          {menu ? <X size={21} /> : <Menu size={21} />}
+        </button>
       </header>
-      {mode === 'demo' && (
-        <div className="demo-banner">
-          <span className="demo-dot" /> Demo mode <span>·</span> Sample accounts
-          and data. Use test details only.
-        </div>
-      )}
-      {accountError && (
-        <div className="shell global-state">
-          <p className="error" role="alert">
-            {accountError}
-          </p>
-          {token && (
+      <aside className={'sidebar ' + (menu ? 'visible' : '')}>
+        <button className="sidebar-brand" onClick={() => go('home')}>
+          <Logo />
+        </button>
+        <nav aria-label="Workspace">
+          {navigation.map(([id, label, Icon]) => (
             <button
-              className="button small"
-              onClick={() => setRevision((value) => value + 1)}
+              key={id}
+              aria-current={page === id ? 'page' : undefined}
+              onClick={() => go(id)}
             >
-              Retry account
+              <Icon size={19} />
+              <span>{label}</span>
+              {countFor(id) > 0 && <b>{countFor(id)}</b>}
             </button>
-          )}
-        </div>
-      )}
-      {notice && (
-        <div className="shell global-state" role="status">
-          {notice}
-          <button className="text-button" onClick={() => setNotice('')}>
-            Dismiss
+          ))}
+        </nav>
+        <div className="sidebar-foot">
+          <button className="sidebar-account" onClick={() => go('profile')}>
+            <Avatar name={profile.name} photo={profile.details?.photo} />
+            <span>
+              <strong>{profile.name}</strong>
+              <small>{isDemo ? 'Demo account' : 'View my profile'}</small>
+            </span>
+          </button>
+          <button className="logout" onClick={() => void logout()}>
+            <LogOut size={18} /> Logout
           </button>
         </div>
-      )}
-      {page === 'dashboard' &&
-        token &&
-        (account ? (
-          <DashboardPage key={account.id} token={token} owner={account.id} />
-        ) : (
-          <p className="shell global-state" role="status">
-            Loading your account…
+      </aside>
+      <main className="workspace-content" id="workspace-content">
+        {isDemo && (
+          <p className="demo-note workspace-demo">
+            Recruiter demo · Fictional members and synthetic data
           </p>
-        ))}
-      {page === 'explore' && (
-        <main>
-          <section className="hero">
-            <div className="shell hero-grid">
-              <div className="hero-copy">
-                <p className="eyebrow">
-                  <Sparkles size={16} /> A community for curious people
-                </p>
-                <h1>
-                  Learn by
-                  <br /> <em>sharing.</em>
-                </h1>
+        )}
+        {callbackError && (
+          <p className="error" role="alert">
+            {callbackError}
+          </p>
+        )}
+        {issue && (
+          <p className="error" role="alert">
+            {issue}{' '}
+            <button className="text-button" onClick={() => void reload()}>
+              Retry
+            </button>
+          </p>
+        )}
+        {incoming && (
+          <div className="incoming actions" role="status">
+            <strong>Incoming {incoming.calls[0].kind} call</strong>
+            <button className="button small" onClick={() => chat(incoming.id)}>
+              Open chat
+            </button>
+          </div>
+        )}
+        {page === 'home' && (
+          <>
+            <div className="home-welcome">
+              <div>
+                <h1>Welcome, {profile.name.split(' ')[0]}.</h1>
+                <p>Make time for what you want to learn next.</p>
+                <button className="button primary" onClick={() => go('people')}>
+                  Discover people <ChevronRight size={17} />
+                </button>
+              </div>
+            </div>
+            <div className="home-columns">
+              <section className="panel stack">
+                <h2>Pending requests</h2>
                 <p>
-                  Trade what you know for what you want to learn. Swap lessons
-                  directly or earn time credits by teaching.
+                  {requestCount
+                    ? requestCount + ' waiting for your response'
+                    : 'You’re caught up on requests.'}
                 </p>
-                <div className="actions">
-                  <a className="button primary" href="#discover">
-                    Explore skills
-                  </a>
-                  <a className="button soft" href="#how">
-                    How it works
-                  </a>
-                </div>
-              </div>
-              <div className="hero-art" aria-hidden="true">
-                <div className="orbit orbit-one" />
-                <div className="orbit orbit-two" />
-                <Sparkles className="art-sparkle" size={34} />
-                <div className="swap-tile teach">
-                  <span className="tile-icon">
-                    <Code2 size={27} />
-                  </span>
-                  <div>
-                    <small>YOU TEACH</small>
-                    <strong>Python</strong>
-                  </div>
-                </div>
-                <div className="swap-icon">
-                  <ArrowDownUp size={28} />
-                </div>
-                <div className="swap-tile learn">
-                  <span className="tile-icon">
-                    <Palette size={27} />
-                  </span>
-                  <div>
-                    <small>YOU LEARN</small>
-                    <strong>Figma</strong>
-                  </div>
-                </div>
-              </div>
+                <button
+                  className="text-button self-start"
+                  onClick={() => go('requests')}
+                >
+                  View swap requests
+                </button>
+              </section>
+              <section className="panel stack">
+                <h2>Upcoming sessions</h2>
+                {swaps
+                  .filter(
+                    (item) =>
+                      item.starts_at &&
+                      item.session_status === 'confirmed' &&
+                      Date.parse(item.starts_at) > Date.now(),
+                  )
+                  .slice(0, 3)
+                  .map((item) => (
+                    <p key={item.id}>
+                      {item.skill} · {date(item.starts_at!)}
+                    </p>
+                  ))}
+                {!swaps.some(
+                  (item) =>
+                    item.session_status === 'confirmed' &&
+                    item.starts_at &&
+                    Date.parse(item.starts_at) > Date.now(),
+                ) && <p>No upcoming sessions.</p>}
+                <button
+                  className="text-button self-start"
+                  onClick={() => go('sessions')}
+                >
+                  View sessions
+                </button>
+              </section>
+              <section className="panel stack">
+                <h2>Recent conversations</h2>
+                {threads.slice(0, 3).map((item) => (
+                  <button
+                    key={item.id}
+                    className="text-button"
+                    onClick={() => chat(item.id)}
+                  >
+                    {item.sender === account.id
+                      ? item.recipient_name
+                      : item.sender_name}
+                  </button>
+                ))}
+                {!threads.length && (
+                  <p>Your accepted swaps will appear here.</p>
+                )}
+              </section>
             </div>
-          </section>
-          <Marketplace
-            token={token}
-            profile={account?.profile}
-            revision={revision}
-            request={request}
-            reviews={(card, skill) => {
-              setSelection({ card, skill })
-              setDialog('reviews')
-            }}
-          />
-          <section className="how" id="how">
-            <div className="shell">
-              <div className="section-heading">
-                <div>
-                  <h2>How SkillSwap works</h2>
-                  <p>Your next lesson starts with what you already know.</p>
-                </div>
-              </div>
-              <div className="card-grid">
-                <article className="panel">
-                  <Search />
-                  <h3>Find someone to learn from</h3>
-                  <p>
-                    Search the marketplace or see who teaches the skills on your
-                    wishlist.
-                  </p>
-                </article>
-                <article className="panel">
-                  <ArrowDownUp />
-                  <h3>Agree on an exchange</h3>
-                  <p>
-                    Offer a lesson in return or spend credits you’ve earned by
-                    teaching.
-                  </p>
-                </article>
-                <article className="panel">
-                  <Clock3 />
-                  <h3>Make time for it</h3>
-                  <p>
-                    Propose a session, confirm the time together and review
-                    after the lesson.
-                  </p>
-                </article>
-              </div>
+            <div className="section-label">
+              <h2>Recommended partners</h2>
+              <button className="text-button" onClick={() => go('people')}>
+                See all
+              </button>
             </div>
-          </section>
-        </main>
-      )}
-      <footer>
-        <div className="shell">
-          <span className="wordmark">
-            <span className="logo">
-              <ArrowDownUp size={16} />
-            </span>
-            Skill<span>Swap</span>
-          </span>
-          <span>Built for people who love to learn.</span>
-        </div>
-      </footer>
-      {dialog === 'auth' && (
-        <Modal
-          title="Join the exchange"
-          close={() => {
-            queuedRequest.current = false
-            setDialog(undefined)
-          }}
-        >
-          <AuthForm
-            demo={mode === 'demo'}
-            complete={(value) => {
-              changeToken(value)
-              setDialog(undefined)
-            }}
-          />
-        </Modal>
-      )}
-      {dialog === 'profile' && (
-        <Modal
-          title={account?.profile ? 'Edit your profile' : 'Set up your profile'}
-          close={() => {
-            queuedRequest.current = false
-            setDialog(undefined)
-          }}
-        >
-          {account ? (
-            <ProfileForm
-              profile={account.profile}
+            <People
               token={token}
-              complete={() => {
-                setRevision((value) => value + 1)
-                setDialog(undefined)
-                setNotice('Profile saved.')
+              profile={profile}
+              compact
+              afterRequest={() => {
+                void reload()
+                go('requests')
               }}
             />
-          ) : (
-            <p role="status">Loading your account…</p>
-          )}
-        </Modal>
-      )}
-      {dialog === 'request' && selection && account?.profile && (
-        <Modal title="Request an exchange" close={() => setDialog(undefined)}>
-          <RequestForm
-            {...selection}
-            profile={account.profile}
+          </>
+        )}
+        {page === 'people' && (
+          <People
             token={token}
-            complete={() => {
-              setDialog(undefined)
-              setNotice('Exchange request sent.')
-              dashboard()
+            profile={profile}
+            afterRequest={() => {
+              void reload()
+              go('requests')
             }}
           />
-        </Modal>
-      )}
-      {dialog === 'reviews' && selection && (
-        <Modal
-          title={'Reviews for ' + selection.card.name}
-          close={() => setDialog(undefined)}
-        >
-          <Reviews id={selection.card.id} />
-        </Modal>
-      )}
-    </>
+        )}
+        {page === 'requests' && (
+          <Requests
+            items={swaps}
+            owner={account.id}
+            panels={panels}
+            loading={!dash}
+          />
+        )}
+        {page === 'messages' && (
+          <Messages
+            threads={threads}
+            selected={thread}
+            select={setThread}
+            token={token}
+            owner={account.id}
+            refresh={refreshWorkspace}
+          />
+        )}
+        {page === 'sessions' && (
+          <Sessions items={swaps} panels={panels} loading={!dash} />
+        )}
+        {page === 'notifications' && (
+          <Notifications
+            notices={notices}
+            read={async () => {
+              await api('/notifications/read', token, 'POST')
+              await reload()
+            }}
+            chat={chat}
+            requests={() => go('requests')}
+          />
+        )}
+        {page === 'profile' && (
+          <>
+            {profileSaved && (
+              <p role="status" className="demo-note">
+                Profile saved.
+              </p>
+            )}
+            <Onboarding
+              key={revision}
+              token={token}
+              profile={profile}
+              done={() => {
+                setRevision(revision + 1)
+                setProfileSaved(true)
+              }}
+            />
+          </>
+        )}
+        {page === 'settings' && (
+          <SettingsPage
+            token={token}
+            profile={profile}
+            dash={dash}
+            providers={providers}
+            logout={() => void logout()}
+          />
+        )}
+      </main>
+    </div>
   )
 }
 
-function Marketplace({
-  token,
-  profile,
-  revision,
-  request,
-  reviews,
+function Requests({
+  items,
+  owner,
+  panels,
+  loading,
 }: {
-  token: string
-  profile?: Profile | null
-  revision: number
-  request: (card: Card, skill: Skill) => void
-  reviews: (card: Card, skill: Skill) => void
+  items: Exchange[]
+  owner: string
+  panels: (rows: Exchange[]) => React.ReactNode
+  loading: boolean
 }) {
-  const [query, setQuery] = useState('')
-  const [category, setCategory] = useState('')
-  const [matches, setMatches] = useState(false)
-  const [cards, setCards] = useState<Card[]>([])
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [retry, setRetry] = useState(0)
-  useEffect(() => {
-    let active = true
-    setLoading(true)
-    setError('')
-    const timer = window.setTimeout(() => {
-      const params = new URLSearchParams({
-        q: query.trim(),
-        matches: String(matches && !!profile),
-      })
-      if (category) params.set('category', category)
-      api<Card[]>('/discover?' + params, token)
-        .then((result) => {
-          if (active) setCards(result)
-        })
-        .catch((failure) => {
-          if (active) setError(errorMessage(failure))
-        })
-        .finally(() => {
-          if (active) setLoading(false)
-        })
-    }, 180)
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [token, query, category, matches, profile, retry, revision])
-
-  const listings = cards.flatMap((card) =>
-    card.offers
-      .filter(
-        (skill) =>
-          (!category || skill.category === category) &&
-          (skill.name + ' ' + card.name + ' ' + skill.category)
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()),
-      )
-      .map((skill, index) => ({ card, skill, index })),
+  const [tab, setTab] = useState('Received')
+  const labels = ['Received', 'Sent', 'Accepted', 'Declined', 'Completed']
+  const visible = items.filter((item) =>
+    tab === 'Received'
+      ? item.status === 'pending' && item.recipient === owner
+      : tab === 'Sent'
+        ? item.status === 'pending' && item.sender === owner
+        : item.status === tab.toLowerCase(),
   )
-
   return (
-    <section className="shell discover" id="discover">
-      <div className="section-heading">
+    <section>
+      <div className="page-heading">
         <div>
-          <h2>Discover skills</h2>
-          <p>Find your next lesson and meet the people who can teach it.</p>
+          <h1>Swap requests</h1>
+          <p>Manage the lessons you’ve offered and requested.</p>
         </div>
-        {profile && (
-          <button
-            className={'button small ' + (matches ? 'selected' : '')}
-            aria-pressed={matches}
-            onClick={() => setMatches(!matches)}
-          >
-            <Sparkles size={16} /> Recommended matches
-          </button>
-        )}
       </div>
-      <label className="search">
-        <Search size={21} />
-        <input
-          type="search"
-          aria-label="Search for a skill or member"
-          placeholder="Search for a skill or member"
-          value={query}
-          maxLength={100}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </label>
-      <div className="filters" aria-label="Skill categories">
-        {['', ...categories].map((item) => (
+      <div className="section-tabs" aria-label="Request status">
+        {labels.map((label) => (
           <button
-            className={'button small ' + (item === category ? 'selected' : '')}
-            key={item}
-            aria-pressed={item === category}
-            onClick={() => setCategory(item)}
+            key={label}
+            aria-pressed={tab === label}
+            onClick={() => setTab(label)}
           >
-            {item || 'All skills'}
+            {label === 'Completed'
+              ? 'Completed exchanges'
+              : label + ' requests'}
           </button>
         ))}
       </div>
       {loading ? (
-        <div className="panel muted" role="status">
-          Finding skills…
-        </div>
-      ) : error ? (
-        <div className="panel stack">
-          <p className="error" role="alert">
-            {error}
-          </p>
-          <button
-            className="button small self-start"
-            onClick={() => setRetry((value) => value + 1)}
-          >
-            Try again
-          </button>
-        </div>
-      ) : listings.length ? (
-        <div className="card-grid">
-          {listings.map(({ card, skill, index }) => {
-            const Glyph =
-              skill.name === 'Guitar'
-                ? Guitar
-                : (glyphs[skill.category] ?? BookOpen)
-            return (
-              <article className="listing" key={card.id + '-' + index}>
-                <div className="listing-top">
-                  <span className={'skill-icon ' + tones[skill.category]}>
-                    <Glyph size={24} />
-                  </span>
-                  <span className="pill">{skill.category}</span>
-                </div>
-                <h3>{skill.name}</h3>
-                <p className="member">
-                  {card.name} <span>·</span> {skill.level}
-                </p>
-                <p className="bio">
-                  {card.bio || 'This member hasn’t added a bio yet.'}
-                </p>
-                {card.availability && (
-                  <p className="availability">
-                    <Clock3 size={15} /> {card.availability}
-                  </p>
-                )}
-                {card.match && card.match.score > 0 && (
-                  <div className="match">
-                    <strong>
-                      <Sparkles size={14} />{' '}
-                      {card.match.score === 2
-                        ? 'Mutual match'
-                        : 'Shared interests'}
-                    </strong>
-                    {!!card.match.learn.length && (
-                      <span>You can learn {card.match.learn.join(', ')}.</span>
-                    )}
-                    {!!card.match.teach.length && (
-                      <span>You can teach {card.match.teach.join(', ')}.</span>
-                    )}
-                  </div>
-                )}
-                <div className="card-actions">
-                  <button
-                    className="text-button"
-                    onClick={() => reviews(card, skill)}
-                  >
-                    Reviews
-                  </button>
-                  <button
-                    className="button small"
-                    onClick={() => request(card, skill)}
-                  >
-                    Request a swap
-                  </button>
-                </div>
-              </article>
-            )
-          })}
-        </div>
-      ) : (
-        <p className="panel muted">
-          {matches && profile
-            ? 'No matching skills here. Try another filter or update the skills you offer and want.'
-            : 'No skills found. Try a different search or category.'}
+        <p className="panel" role="status">
+          Loading requests…
         </p>
+      ) : visible.length ? (
+        panels(visible)
+      ) : (
+        <p className="panel muted">No {tab.toLowerCase()} requests here yet.</p>
+      )}
+      {tab === 'Sent' && items.some((item) => item.status === 'cancelled') && (
+        <details className="panel">
+          <summary>Cancelled requests</summary>
+          {panels(items.filter((item) => item.status === 'cancelled'))}
+        </details>
       )}
     </section>
   )
 }
 
-function Reviews({ id }: { id: string }) {
-  const [reviews, setReviews] = useState<PublicReview[]>()
+function Sessions({
+  items,
+  panels,
+  loading,
+}: {
+  items: Exchange[]
+  panels: (rows: Exchange[]) => React.ReactNode
+  loading: boolean
+}) {
+  const active = items.filter((item) => item.status === 'accepted')
+  const done = items.filter((item) => item.status === 'completed')
+  return (
+    <section className="stack">
+      <div className="page-heading">
+        <div>
+          <h1>Learning sessions</h1>
+          <p>
+            Agree on a time, meet in your private chat and confirm your lesson.
+          </p>
+        </div>
+      </div>
+      <h2>Upcoming and unscheduled</h2>
+      {loading ? (
+        <p role="status">Loading sessions…</p>
+      ) : active.length ? (
+        panels(active)
+      ) : (
+        <p className="panel muted">
+          Accept a swap request to schedule a session.
+        </p>
+      )}
+      <h2>Completed sessions</h2>
+      {done.length ? (
+        panels(done)
+      ) : (
+        <p className="panel muted">Completed sessions will appear here.</p>
+      )}
+    </section>
+  )
+}
+
+const noticeText: Record<string, string> = {
+  request: 'New swap request',
+  accepted: 'Your swap request was accepted',
+  declined: 'Your swap request was declined',
+  cancelled: 'A swap was cancelled',
+  completed: 'Your exchange was completed',
+}
+function Notifications({
+  notices,
+  read,
+  chat,
+  requests,
+}: {
+  notices: Notice[]
+  read: () => Promise<void>
+  chat: (id: string) => void
+  requests: () => void
+}) {
   const [error, setError] = useState('')
+  return (
+    <section>
+      <div className="page-heading">
+        <div>
+          <h1>Notifications</h1>
+          <p>Updates on the exchanges you’re part of.</p>
+        </div>
+        {notices.some((item) => !item.read_at) && (
+          <button
+            className="button"
+            onClick={() =>
+              void read().catch((failure) => setError(errorMessage(failure)))
+            }
+          >
+            Mark all read
+          </button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      <div className="panel stack">
+        {notices.length ? (
+          notices.map((item) => (
+            <article className="notification" key={item.id}>
+              <Bell size={18} />
+              <div>
+                <strong>{noticeText[item.kind] || item.kind}</strong>
+                <p>
+                  {item.member} · {item.skill}
+                </p>
+                <small>
+                  {date(item.created_at)}
+                  {!item.read_at ? ' · Unread' : ''}
+                </small>
+              </div>
+              <button
+                className="button small"
+                onClick={() =>
+                  item.kind === 'accepted' ? chat(item.exchange_id) : requests()
+                }
+              >
+                {item.kind === 'accepted' ? 'Open chat' : 'View requests'}
+              </button>
+            </article>
+          ))
+        ) : (
+          <p className="muted">You have no notifications yet.</p>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function SettingsPage({
+  token,
+  profile,
+  dash,
+  providers,
+  logout,
+}: {
+  token: string
+  profile: Profile
+  dash?: Dashboard
+  providers?: Providers
+  logout: () => void
+}) {
+  const [blocks, setBlocks] = useState<{ id: string; name: string }[]>()
+  const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
   useEffect(() => {
     let active = true
-    api<PublicReview[]>('/profiles/' + encodeURIComponent(id) + '/reviews')
+    api<{ id: string; name: string }[]>('/blocks', token)
       .then((result) => {
-        if (active) setReviews(result)
+        if (active) setBlocks(result)
       })
       .catch((failure) => {
         if (active) setError(errorMessage(failure))
@@ -606,26 +840,106 @@ function Reviews({ id }: { id: string }) {
     return () => {
       active = false
     }
-  }, [id])
-  if (error)
-    return (
-      <p className="error" role="alert">
-        {error}
-      </p>
-    )
-  if (!reviews) return <p role="status">Loading reviews…</p>
-  if (!reviews.length) return <p className="muted">No reviews yet.</p>
+  }, [token, revision])
   return (
-    <div className="stack">
-      {reviews.map((review, index) => (
-        <article className="panel" key={index}>
-          <strong>
-            {review.author} · {review.rating}/5
-          </strong>
-          <p>{review.body}</p>
-        </article>
-      ))}
-    </div>
+    <section className="stack">
+      <div className="page-heading">
+        <div>
+          <h1>Settings</h1>
+          <p>Manage your account, privacy and time credits.</p>
+        </div>
+      </div>
+      <div className="panel stack">
+        <h2>Account</h2>
+        <p>
+          {profile.name} · Profile {completion(profile)}% complete
+        </p>
+        <button className="button self-start" onClick={logout}>
+          Logout
+        </button>
+        {!isDemo && providers?.linking && (
+          <div className="actions">
+            {(['google', 'apple'] as const)
+              .filter((provider) => providers[provider])
+              .map((provider) => (
+                <button
+                  key={provider}
+                  className="button small"
+                  onClick={() =>
+                    void beginProvider(
+                      provider,
+                      localStorage.getItem(sessionKey) !== null,
+                      { token, owner: profile.id },
+                    ).catch((failure) => setError(errorMessage(failure)))
+                  }
+                >
+                  Link {provider === 'google' ? 'Google' : 'Apple'}
+                </button>
+              ))}
+          </div>
+        )}
+      </div>
+      <div className="panel stack">
+        <h2>Blocked members</h2>
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        {blocks?.length ? (
+          blocks.map((item) => (
+            <div className="actions" key={item.id}>
+              {item.name}
+              <button
+                className="button small"
+                onClick={async () => {
+                  try {
+                    await api(
+                      '/blocks/' + encodeURIComponent(item.id) + '/unblock',
+                      token,
+                      'POST',
+                    )
+                    setRevision(revision + 1)
+                  } catch (failure) {
+                    setError(errorMessage(failure))
+                  }
+                }}
+              >
+                Unblock
+              </button>
+            </div>
+          ))
+        ) : (
+          <p className="muted">
+            {blocks
+              ? 'No blocked members.'
+              : error
+                ? ''
+                : 'Loading blocked members…'}
+          </p>
+        )}
+      </div>
+      <div className="panel stack">
+        <h2>
+          <Wallet size={20} /> Time credits
+        </h2>
+        <p>
+          {dash?.wallet.available ?? 0} available · {dash?.wallet.reserved ?? 0}{' '}
+          reserved
+        </p>
+        {dash?.ledger.map((item) => (
+          <div className="ledger-row" key={item.id}>
+            <span className="capitalize">{item.kind}</span>
+            <small>{date(item.created_at)}</small>
+            <span>
+              {item.available >= 0 ? '+' : ''}
+              {item.available} available · {item.reserved >= 0 ? '+' : ''}
+              {item.reserved} reserved
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }
 

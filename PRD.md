@@ -1,25 +1,16 @@
 # Product requirements
 
-SkillSwap serves people who want practical, peer-led lessons and have knowledge they can share. A developer can find a designer who wants to learn Python, or use time credits to learn photography even if the photographer wants a different skill.
-
-## User journeys
+SkillSwap is a learning community for people who can teach something and want to learn something else. A Python developer and a Figma designer can exchange lessons directly. If only one side has a relevant skill, time credits make a one-way lesson possible.
 
 | Journey | Acceptance criteria |
 | --- | --- |
-| Browse | Visitors can search by skill or member and filter by category. Results show proficiency, biography and availability. |
-| Become a member | A valid email and password open an account. The member can publish and edit their offers, interests and availability. |
-| Discover complementary skills | Signed-in members see ranked matches and the skills behind each recommendation. |
-| Start an exchange | A learner chooses a listed skill, selects a mutual or credit exchange, and picks a duration. The teacher decides whether to accept or decline. |
-| Coordinate | Accepted participants can message and negotiate a date. The other member confirms a proposed time. |
-| Finish an exchange | After the scheduled end, both members mark completion. Only then can each publish one review of the other. |
-| Check the wallet | The dashboard shows available and reserved minutes and their transaction history. |
+| Sign in | Google, Apple or phone OTP share one entry screen. New users create a profile. Returning members land on Home. The isolated recruiter demo lives at `/demo`. |
+| Find a partner | Search and filter member profiles. Explain reciprocal interests. Display published review counts and New Member for unrated profiles. |
+| Request a swap | Pick skills, duration, optional preferred time and introduction. Show incoming, outgoing, accepted, declined and completed states. |
+| Coordinate | Accepted members share one private chat, files and a learning appointment. Only the other partner confirms a proposed time. |
+| Meet and finish | Use WebRTC or an arranged meeting. Both members attest to completion after the session. |
+| Build trust | Publish one rated review per completed participant, and support reporting and blocking. |
 
-## Product rules
+Each profile starts with 60 time credits. One credit corresponds to one minute. The teacher’s acceptance reserves learner credits for a credit-based swap. Cancellation releases them. Completion settles them. A direct exchange schedules two equal lessons in one appointment.
 
-- Each member starts with 60 minutes once they save their first profile.
-- Direct swaps schedule two equal-length lessons in one appointment. Durations are 15–120 minutes per lesson in 15-minute increments.
-- Accepted credit requests reserve the learner’s minutes. Cancellation releases them. Completion spends the reservation and credits the teacher.
-- Availability in a profile is a public description. Appointment time is entered in the device’s time zone and stored in UTC.
-- An accepted exchange can be cancelled by either participant. A pending request can be cancelled by its sender. Completed exchanges are final.
-
-A successful pilot should measure how many members publish a profile, get an accepted request, and complete their first exchange. This version collects no product analytics. Open questions for a pilot include no-show handling, moderation and how members prefer to schedule multi-lesson swaps.
+Pilot measures include profile creation, requested-to-accepted conversion, time until first reply, and successful session completion. This version does not collect analytics.

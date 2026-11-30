@@ -1,21 +1,12 @@
 # Beginner guide
 
-## Start with the demo
+Start both services with the PowerShell instructions in the [README](README.md). The browser runs React. FastAPI lives on port 8000. When Vite sees a request beginning with `/api`, it forwards it to FastAPI. The local server creates and seeds its SQLite file on first launch.
 
-Follow the two-terminal setup in the [README](README.md). FastAPI handles data and workflow rules on port 8000. Vite hosts the React interface and forwards API requests during development. Use your browser’s developer tools and open the Network panel to see these requests.
+1. Open `/demo` and choose Alex. Find Priya using the discovery search.
+2. Open another browser profile and choose Priya. Send a request from Alex and accept from Priya.
+3. Use the browser’s Network panel to inspect the request, then look for the `text/event-stream` response in Messages. Activity, messages and reading markers use separate requests.
+4. Upload a small text file and open it from the other account. The download requires the receiving browser’s token.
+5. Start audio or video, grant permission, and accept in the second profile. Inspect the connection status. End the call and verify the browser no longer shows active media capture.
+6. Read `main.py`, then `domain.py` for exchange and ledger rules. Read `community.py` for messaging, attachments and WebRTC signaling.
 
-1. Browse the public marketplace and filter by Design.
-2. Sign in as Alex. Open the recommendations and read the explanation on Maya’s card.
-3. Open the dashboard and find the seed exchange. Sign in as Maya in a separate browser profile to work on the other side of the same exchange.
-4. Open the API’s interactive docs. Use the demo credentials with `POST /auth/login`. Authorize with the returned token and try `GET /dashboard`.
-
-## Read the code in this order
-
-1. `frontend/src/main.tsx` displays the marketplace and chooses which screen to show.
-2. `frontend/src/api.ts` sends requests and turns common errors into readable messages.
-3. `backend/main.py` maps HTTP routes to actions and resolves the signed-in member.
-4. `backend/models.py` defines valid inputs.
-5. `backend/domain.py` contains the rules for matching, ledger entries and exchanges.
-6. `backend/db.py` opens the database and commits or rolls back a transaction.
-
-When changing a workflow, reproduce it once with two accounts or an API test. Run the backend suite after edits, then run the frontend build to check TypeScript and production bundling.
+Local demo records persist in a SQLite file. Set a new `DEMO_DB` filename before starting FastAPI to get a fresh synthetic dataset. Never point a demo API at a live database or invite members to enter real information there.

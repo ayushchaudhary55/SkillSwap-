@@ -9,6 +9,7 @@ export type Category = (typeof categories)[number]
 export type Skill = {
   name: string
   category: Category
+  experience?: string
   level: 'Beginner' | 'Intermediate' | 'Advanced'
 }
 export type Profile = {
@@ -18,8 +19,33 @@ export type Profile = {
   availability: string
   offers: Skill[]
   wants: string[]
+  details?: Details
+  joined_at?: string
+}
+export type Details = {
+  profession?: string
+  headline?: string
+  status?: string
+  organization?: string
+  experience?: number
+  country?: string
+  state?: string
+  city?: string
+  languages?: string[]
+  learning_mode?: string
+  portfolio?: string
+  linkedin?: string
+  photo?: string
+  learning_skills?: Skill[]
+}
+export type Stats = {
+  average: number | null
+  total: number
+  completed: number
+  distribution: Record<string, number>
 }
 export type Card = Profile & {
+  stats: Stats
   match: { learn: string[]; teach: string[]; score: number } | null
 }
 export type Exchange = {
@@ -39,6 +65,14 @@ export type Exchange = {
   sender_done: number
   recipient_done: number
   my_rating: number | null
+  introduction?: string
+  preferred_time?: string
+  created_at?: string
+  topic?: string
+  notes?: string
+  conversation_created_at?: string
+  sender_details?: string
+  recipient_details?: string
 }
 export type Dashboard = {
   exchanges: Exchange[]
@@ -52,7 +86,12 @@ export type Dashboard = {
   }[]
 }
 
-const base = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
+export const isDemo = window.location.pathname.replace(/\/$/, '') === '/demo'
+export const base = (
+  (isDemo && import.meta.env.VITE_DEMO_API_URL) ||
+  import.meta.env.VITE_API_URL ||
+  '/api'
+).replace(/\/$/, '')
 
 export class ApiError extends Error {
   constructor(

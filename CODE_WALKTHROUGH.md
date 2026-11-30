@@ -1,20 +1,20 @@
 # Code walkthrough
 
-## Follow an acceptance
+## Follow a request
 
-1. `ExchangePanel` renders **Accept** for the recipient of a pending request.
-2. The API client sends a bearer token to the state endpoint.
-3. FastAPI resolves the actor. The handler opens a write transaction with that ID.
-4. `participant` checks membership, acquires the participant locks in live mode and re-reads exchange state.
-5. `transition` verifies the actor can accept. A credit exchange checks the learner’s available minutes and appends the reservation.
-6. The transaction commits the reservation and status change together. The dashboard reloads and displays the accepted exchange.
+1. `AuthPage` either asks Supabase for an OTP or starts OAuth with a PKCE challenge. After verification, the app calls `GET /me`.
+2. `Onboarding` saves profile fields and skills. FastAPI writes the profile, starts the ledger once, and leaves identity metadata inside Auth.
+3. `People` calls the directory. `match` computes teach and learn intersections by case-insensitive skill name.
+4. `RequestForm` posts the two skill directions. The recipient accepts. Backend code reserves credits if applicable, opens the conversation and writes a notification inside one transaction.
+5. `Messages` receives stream snapshots. File metadata links to private attachment bytes. The call hook creates an `RTCPeerConnection`, negotiates over REST and grabs the captured media only after user intent.
+6. Participants confirm an appointment and completion. The database settles held credits and reviews become eligible.
 
 ## Two-minute interview walkthrough
 
-**0:00–0:30.** “SkillSwap helps members exchange knowledge. Alex offers Python and wants Figma. Maya teaches Figma and wants Python. The two matched skills are displayed so people can see why the recommendation appears.”
+**0:00–0:30.** “SkillSwap pairs people who want to learn from each other. Alex wants Figma and Maya wants Python. The directory explains both directions of this match.”
 
-**0:30–1:00.** “Alex can offer a direct swap or pay time credits. Acceptance reserves the credits. Each appointment needs another person to confirm the time. Both people report completion after the appointment ends.”
+**0:30–1:00.** “The recipient accepts a request once. That transaction opens the conversation, adds a notification and reserves credits for a credit swap. Both participants attest after the session to settle it.”
 
-**1:00–1:35.** “The ledger records changes to available and reserved minutes. The database serializes competing reservations using transaction-scoped locks on both participants. State and ledger changes commit together. We tested two simultaneous 60-minute reservations against a 60-minute balance.”
+**1:00–1:30.** “Chat text is persisted, and a bearer-authenticated event stream refreshes the other participant’s view. Downloads are authorized at the API. WebRTC media goes peer-to-peer or uses TURN while the API handles offers, answers and ICE.”
 
-**1:35–2:00.** “FastAPI gets the actor ID from Supabase Auth. The API checks permitted actions, and PostgreSQL RLS restricts private reads. Demo mode uses local SQLite and the same domain code. The current scope is one appointment per exchange and manual message refresh. Hosted Supabase email and deployment are separate verification steps.”
+**1:30–2:00.** “We exercised competing reservations in SQLite and PostgreSQL, and calls across two Chromium browser contexts. Hosted auth requires configured Google, Apple or SMS credentials. Restrictive real-world networks may need a TURN relay.”

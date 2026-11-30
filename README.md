@@ -1,53 +1,49 @@
 # SkillSwap
 
-SkillSwap is a marketplace for exchanging knowledge. Teach a skill in return for a lesson, or earn one time credit for each minute you teach in a credit-based exchange.
+**Teach what you know. Learn what you love.**
 
-## Run the demo
+SkillSwap pairs people for one-to-one lessons. Swap skills directly or use a minute-based credit wallet. Plan sessions, message accepted partners, share teaching material and meet over audio or video. Reviews open once both partners confirm completion.
 
-Use Python 3.11+ and Node.js 22+. In the first terminal:
+## Run locally in Windows PowerShell
 
-```sh
+Requirements are Python 3.11+ and Node.js 22+. Run these commands from a cloned repository. Use separate PowerShell terminals.
+
+```powershell
 cd backend
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app --reload
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
 ```
 
-In the second terminal:
-
-```sh
+```powershell
 cd frontend
 npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. Interactive API documentation is at http://127.0.0.1:8000/docs. On Windows, activate the virtual environment with `.venv\Scripts\activate` in PowerShell.
+Open [the local recruiter demo](http://localhost:5173/demo). Choose Alex, Maya or Priya. Use separate browser profiles to act as two members. The local sign-in page shows the production options and their configuration state. The demo starts with fictional data and never connects to live accounts. The API reference is at [local Swagger](http://127.0.0.1:8000/docs).
 
-### Try an exchange
+On macOS/Linux, create the environment with `python3 -m venv .venv` and run its Python as `.venv/bin/python`. See [Deployment](DEPLOYMENT.md) for Supabase, Google, Apple, SMS settings and hosting. [Feature status](FEATURE_STATUS.md) and [Testing](TESTING.md) distinguish implemented features, provider dependencies and verified behavior.
 
-1. Sign in as **Alex** using the demo button. Open **Discover skills**, then **Recommended matches** to see how Alex’s Python offer matches Maya’s Figma offer.
-2. Open **Dashboard** to see Alex and Maya’s existing exchange. Propose a future time and send a message.
-3. In a separate browser profile or private window, sign in as **Maya** and confirm the time. Each member can mark their part complete after the scheduled end.
-4. Try a credit request for photography with **Priya**. Accept it as Priya, check the reservation as Alex, then cancel it to see the release.
+## Start exploring
 
-The demo also offers email and password sign-in. Use `alex@example.com`, `maya@example.com`, or `priya@example.com` with the demo password `LearnTogether26!`. Demo records live in a local SQLite file. The interface labels this mode and asks people to use test details. To reset it, stop the backend and start it with a fresh `DEMO_DB` path.
+1. Sign in to the demo as Alex. Search Discover People for a skill.
+2. Request a swap with Priya. In a second browser profile, choose Priya and accept.
+3. Send a message or attachment. Try an audio or video call if both browsers have permission to use media.
+4. Propose a session. After the appointment ends, each member can mark their part complete.
 
-## Live mode and project guides
-
-[Deployment](DEPLOYMENT.md) connects Supabase Auth and PostgreSQL. The repository includes the SQL migration and a local seeder. A live deployment needs a Supabase project and free-tier hosting accounts.
-
-| Guide | What it covers |
+| Guide | Contents |
 | --- | --- |
-| [PRD](PRD.md) | Audience, scope and product rules |
-| [Architecture](ARCHITECTURE.md) | Components, access boundaries and exchange lifecycle |
-| [Database](DATABASE.md) | Relationships, migration and ledger |
-| [API documentation](API_DOCUMENTATION.md) | Requests, endpoints and responses |
+| [PRD](PRD.md) | Product scope and exchange rules |
+| [Architecture](ARCHITECTURE.md) | System and exchange lifecycle diagrams |
+| [Database](DATABASE.md) | Relationships, migrations and ledger invariants |
+| [API documentation](API_DOCUMENTATION.md) | Routes and payloads |
+| [Design system](DESIGN_SYSTEM.md) | Layout, palette, typography and asset sources |
 | [Beginner guide](BEGINNER_GUIDE.md) | Setup and first exercises |
-| [Code walkthrough](CODE_WALKTHROUGH.md) | A request from UI to database and a two-minute interview script |
-| [Interview questions](INTERVIEW_QUESTIONS.md) | Design and implementation questions |
-| [Practice tasks](PRACTICE_TASKS.md) | Guided extensions |
-| [Testing](TESTING.md) | Checks, coverage and verification limits |
-| [Deployment](DEPLOYMENT.md) | Live configuration and free hosting |
+| [Code walkthrough](CODE_WALKTHROUGH.md) | End-to-end flow and two-minute interview walkthrough |
+| [Interview questions](INTERVIEW_QUESTIONS.md) | Questions with answers |
+| [Practice tasks](PRACTICE_TASKS.md) | Bounded extensions |
+| [Security](SECURITY.md) | Trust boundaries, controls and known gaps |
+| [Changelog](CHANGELOG.md) | V2 changes and migration notes |
 
-The initial release uses one appointment per exchange and manual chat refresh. It has no video calls, notifications, calendar sync, moderation dashboard, or dispute workflow. Hosted Supabase configuration and email deliverability need to be verified on the target project.
+The repository is a portfolio-scale application. The demo uses SQLite, messaging has chat-level presence, each exchange has one appointment and there is no built-in review moderation console. Read the deployment guide before exposing a shared demo to the internet.
